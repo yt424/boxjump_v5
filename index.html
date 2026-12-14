@@ -1,0 +1,1382 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>사이버 코어 바운스 - 원자로 탈출</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=Noto+Sans+KR:wght@500;700&display=swap');
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+
+    body, html {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #090d16;
+      font-family: 'Noto Sans KR', sans-serif;
+    }
+
+    .font-mech {
+      font-family: 'Chakra Petch', 'Noto Sans KR', sans-serif;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+  </style>
+</head>
+<body class="relative overflow-hidden select-none">
+  <canvas id="gameCanvas"></canvas>
+
+  <!-- 상단 HUD 레이어 -->
+  <div class="pointer-events-none absolute top-3 left-3 right-3 z-10 flex items-start justify-between gap-2">
+    <div class="bg-slate-900/85 backdrop-blur-md px-3.5 py-2 sm:px-4 sm:py-2.5 rounded-2xl shadow-lg border border-cyan-500/25">
+      <div class="text-[11px] sm:text-xs font-bold text-cyan-300/70">고도 스코어</div>
+      <div class="flex items-baseline gap-1">
+        <span id="scoreDisplay" class="font-mech text-xl sm:text-2xl font-bold text-white">0</span>
+        <span class="text-xs font-bold text-cyan-400">PT</span>
+      </div>
+    </div>
+
+    <!-- 중앙 코어 충전 HUD, 생존 시간 & 분쇄기 접근 경고 -->
+    <div class="flex flex-col items-center gap-1.5">
+      <div class="bg-slate-900/90 backdrop-blur-md px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-2xl shadow-lg border border-cyan-500/30 flex items-center gap-2.5 sm:gap-3 text-[11px] sm:text-xs font-bold text-slate-100">
+        <div class="flex items-center gap-2">
+          <span id="chainLabel" class="text-cyan-300 font-mech">⚡ 셀 선택</span>
+          <div class="w-20 sm:w-24 h-2.5 bg-slate-800 rounded-full overflow-hidden border border-slate-600">
+            <div id="gaugeFill" class="h-full w-0 bg-cyan-400 transition-all duration-150"></div>
+          </div>
+          <span id="gaugePercent" class="font-mech text-[11px] font-bold text-cyan-300 w-9 text-right">0%</span>
+        </div>
+        <span id="overheatBadge" class="hidden px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-600 text-[10px] font-bold">
+          🪫 방전됨
+        </span>
+        <span class="text-slate-600">|</span>
+        <span id="timeDisplay" class="font-mech text-slate-200 font-bold">⏱️ 0.0s</span>
+      </div>
+
+      <!-- 분쇄기 근접 경고 배지 -->
+      <div id="dangerBadge" class="opacity-0 transition-all duration-200 transform scale-95 bg-rose-600/95 text-white px-3.5 py-1 rounded-full shadow-lg shadow-rose-600/40 font-mech text-xs sm:text-sm whitespace-nowrap animate-pulse border border-rose-300/40">
+        ⚠️ 분쇄기 접근! 동일 에너지 셀 100% 충전 후 고출력 레이저 발사!
+      </div>
+    </div>
+
+    <div class="bg-slate-900/85 backdrop-blur-md px-3.5 py-2 sm:px-4 sm:py-2.5 rounded-2xl shadow-lg border border-cyan-500/25 text-right">
+      <div class="text-[11px] sm:text-xs font-bold text-cyan-300/70">최고 기록</div>
+      <div class="flex items-baseline justify-end gap-1">
+        <span id="bestDisplay" class="font-mech text-xl sm:text-2xl font-bold text-amber-400">0</span>
+        <span class="text-xs font-bold text-amber-400/80">PT</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 하단 조작 가이드 -->
+  <div id="guideHint" class="pointer-events-none absolute bottom-20 left-1/2 -translate-x-1/2 z-10 transition-opacity duration-500">
+    <div class="bg-slate-900/90 text-cyan-100 backdrop-blur-sm px-4 py-2 rounded-full text-xs sm:text-sm font-medium flex items-center gap-2 shadow-lg border border-cyan-500/30 whitespace-nowrap">
+      <span>🔵🟣🟢 같은 색 셀 에너지 흡수 100% 시 기둥형 레이저 발사</span>
+      <span class="text-cyan-500">|</span>
+      <span>🌟 황금: 랜덤 버프 / 🔄 리셋: 게이지 초기화 & 방전 복구</span>
+    </div>
+  </div>
+
+  <!-- 시작 / 게임오버 모달 -->
+  <div id="overlayModal" class="absolute inset-0 z-20 flex items-center justify-center bg-slate-950/65 backdrop-blur-sm p-4 transition-opacity duration-300">
+    <div class="bg-slate-900 border border-cyan-500/35 rounded-3xl shadow-2xl shadow-cyan-950/60 max-w-sm w-full p-7 text-center transform transition-all">
+      <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-br from-cyan-400 via-blue-600 to-indigo-700 text-white shadow-lg shadow-cyan-500/30 mb-4 text-3xl border border-cyan-300/40">
+        🤖
+      </div>
+      <h1 id="modalTitle" class="font-mech text-3xl font-bold text-white mb-2 tracking-tight">사이버 코어 바운스</h1>
+      <p id="modalDesc" class="text-sm text-slate-300 leading-relaxed mb-5">
+        같은 색(<strong class="text-cyan-300">시안</strong> · <strong class="text-fuchsia-400">마젠타</strong> · <strong class="text-lime-400">라임</strong>) 셀의 에너지를 흡수(<strong class="text-cyan-300">PERFECT, +50%</strong>)해 출력을 <strong class="text-cyan-300">100%</strong> 채우면 로봇이 하단으로 거대 레이저 기둥을 발사합니다!<br/>
+        <strong class="text-amber-300">황금 박스</strong>는 랜덤 버프를 주며, <strong class="text-rose-400">붉은 리셋 박스</strong>는 모은 게이지를 소모해 방전된 색상을 즉시 활성화합니다.
+      </p>
+
+      <div id="resultBox" class="hidden bg-slate-800/90 rounded-2xl p-4 mb-5 border border-cyan-500/20">
+        <div class="flex justify-around items-center">
+          <div>
+            <div class="text-xs font-bold text-slate-400">최종 점수</div>
+            <div id="finalScore" class="font-mech text-2xl sm:text-3xl font-bold text-white">0</div>
+          </div>
+          <div class="w-px h-10 bg-slate-700"></div>
+          <div>
+            <div class="text-xs font-bold text-slate-400">생존 시간</div>
+            <div id="finalTime" class="font-mech text-2xl sm:text-3xl font-bold text-cyan-400">0.0s</div>
+          </div>
+          <div class="w-px h-10 bg-slate-700"></div>
+          <div>
+            <div class="text-xs font-bold text-slate-400">최고 기록</div>
+            <div id="finalBest" class="font-mech text-2xl sm:text-3xl font-bold text-amber-400">0</div>
+          </div>
+        </div>
+      </div>
+
+      <button id="startBtn" type="button" class="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 active:scale-95 text-slate-950 font-mech font-bold text-xl shadow-lg shadow-cyan-500/30 transition-all cursor-pointer">
+        시스템 가동
+      </button>
+    </div>
+  </div>
+
+  <script>
+    // DOM 참조 초기화
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const scoreDisplay = document.getElementById('scoreDisplay');
+    const bestDisplay = document.getElementById('bestDisplay');
+    const chainLabel = document.getElementById('chainLabel');
+    const gaugeFill = document.getElementById('gaugeFill');
+    const gaugePercent = document.getElementById('gaugePercent');
+    const overheatBadge = document.getElementById('overheatBadge');
+    const timeDisplay = document.getElementById('timeDisplay');
+    const dangerBadge = document.getElementById('dangerBadge');
+    const guideHint = document.getElementById('guideHint');
+    const overlayModal = document.getElementById('overlayModal');
+    const modalTitle = document.getElementById('modalTitle');
+    const modalDesc = document.getElementById('modalDesc');
+    const resultBox = document.getElementById('resultBox');
+    const finalScore = document.getElementById('finalScore');
+    const finalTime = document.getElementById('finalTime');
+    const finalBest = document.getElementById('finalBest');
+    const startBtn = document.getElementById('startBtn');
+
+    // 월드 및 물리 상수
+    const PILLAR_RADIUS = 44;
+    const TOWER_RADIUS_X = 126;
+    const FLOOR_GAP = 104;
+    const GRAVITY = 2150;
+    const BASE_JUMP_VELOCITY = 930;
+    const PERFECT_JUMP_MULTIPLIER = 1.13;
+    const VIEW_ANCHOR_Y = 0.56;
+    const GAUGE_TARGET = 100; // 게이지 100% 달성 시 로봇 하단에서 고출력 레이저 발사
+
+    // 하단 분쇄기 추격 밸런스 상수
+    const MONSTER_BASE_SPEED = 144;
+    const MONSTER_MAX_DIST = 395;
+
+    // 3종 기본 색상 셀 정의 (직관적인 색상 구분) + 특수 변수 박스(황금 / 리셋)
+    const COLOR_KEYS = ['CYAN', 'MAGENTA', 'LIME'];
+    const UNIFIED_BOMB_STATS = {
+      knockback: 185,
+      stunDuration: 1.5,
+      bonusScore: 90
+    };
+    const COLOR_TYPES = {
+      CYAN: {
+        name: '시안 플라즈마 빔',
+        shortName: '🔵 시안',
+        bodyFill: '#06b6d4',
+        bodyDark: '#0e7490',
+        glow: 'rgba(6, 182, 212, 0.5)',
+        ...UNIFIED_BOMB_STATS
+      },
+      MAGENTA: {
+        name: '마젠타 플라즈마 빔',
+        shortName: '🟣 마젠타',
+        bodyFill: '#e879f9',
+        bodyDark: '#a21caf',
+        glow: 'rgba(232, 121, 249, 0.5)',
+        ...UNIFIED_BOMB_STATS
+      },
+      LIME: {
+        name: '라임 플라즈마 빔',
+        shortName: '🟢 라임',
+        bodyFill: '#84cc16',
+        bodyDark: '#4d7c0f',
+        glow: 'rgba(132, 204, 22, 0.5)',
+        ...UNIFIED_BOMB_STATS
+      },
+      GOLDEN: {
+        name: '황금 오버드라이브 빔',
+        shortName: '🌟 황금 코어',
+        bodyFill: '#fbbf24',
+        bodyDark: '#b45309',
+        glow: 'rgba(251, 191, 36, 0.65)',
+        ...UNIFIED_BOMB_STATS
+      },
+      RESET: {
+        name: '리셋 코어 박스',
+        shortName: '🔄 리셋 박스',
+        bodyFill: '#ef4444',
+        bodyDark: '#991b1b',
+        glow: 'rgba(239, 68, 68, 0.6)',
+        ...UNIFIED_BOMB_STATS
+      }
+    };
+
+    // 착지 정밀도별 게이지 충전량 & 코어탄 위력 배율
+    const ACCURACY_MULTIPLIERS = {
+      PERFECT: { gaugeGain: 50, powerScale: 1.28, label: 'PERFECT!', color: '#22d3ee', size: 22 },
+      GOOD: { gaugeGain: 35, powerScale: 1.0, label: 'GOOD', color: '#38bdf8', size: 19 },
+      EDGE: { gaugeGain: 20, powerScale: 0.72, label: 'BAD', color: '#94a3b8', size: 18 }
+    };
+
+    // Web Audio API 기반 신스/메카닉 효과음 엔진
+    const SoundFX = {
+      ctx: null,
+      init() {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) this.ctx = new AudioCtx();
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume();
+        }
+      },
+      playTone(freqStart, freqEnd, duration, type = 'sine', volume = 0.14) {
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freqStart, now);
+        if (freqEnd !== freqStart) {
+          osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), now + duration);
+        }
+        gain.gain.setValueAtTime(volume, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + duration);
+      },
+      playChainStep(progress, isReset, isOverheated) {
+        const base = isReset ? 300 : 420 + progress * 260;
+        this.playTone(base, base * (isOverheated ? 1.06 : 1.28), 0.12, 'sawtooth', 0.11);
+      },
+      playBombCraft() {
+        this.playTone(680, 1180, 0.22, 'sawtooth', 0.14);
+      },
+      playMonsterHit() {
+        this.playTone(210, 46, 0.42, 'sawtooth', 0.24);
+      },
+      playMonsterHit() {
+        this.playTone(190, 48, 0.36, 'sawtooth', 0.22);
+      },
+      playGameOver() {
+        this.playTone(280, 75, 0.48, 'sawtooth', 0.18);
+      }
+    };
+
+    // 게임 전역 상태 변수
+    let width = 0;
+    let height = 0;
+    let gameState = 'START';
+    let score = 0;
+    let bestScore = Number(localStorage.getItem('towerBounceBest_v4') || 0);
+    let survivalTime = 0;
+    let towerAngle = 0;
+    let cameraY = 0;
+    let highestGeneratedFloor = 0;
+    let shakeTimer = 0;
+    let shakeIntensity = 0;
+    let lastTimestamp = 0;
+
+    // 셀 체인 & 게이지 상태
+    let activeChainColor = null;
+    let activeGauge = 0;
+    let cooledDownColor = null;
+    let superJumpCharges = 0; // 황금 박스 랜덤 버프: 고출력 점프 잔여 횟수
+    let empShockTimer = 0; // 드론 주변 전자기 충격파 연출
+
+    // 엔티티 배열 및 객체
+    let boxes = [];
+    let laserBeams = []; // 로봇 하단에서 발사되는 기둥형 레이저 빔 목록
+    let particles = [];
+    let floatingTexts = [];
+    let dataParticles = [];
+
+    const player = {
+      y: 26,
+      vy: 0,
+      radius: 19,
+      scaleX: 1,
+      scaleY: 1,
+      trail: []
+    };
+
+    const monster = {
+      y: -260,
+      stunTimer: 0,
+      hitFlash: 0,
+      sawPhase: 0
+    };
+
+    // 입력 상태
+    let isDragging = false;
+    let lastPointerX = 0;
+    const keysDown = { left: false, right: false };
+
+    bestDisplay.textContent = bestScore;
+
+    function resizeCanvas() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      width = window.innerWidth;
+      height = window.innerHeight;
+      canvas.width = Math.floor(width * dpr);
+      canvas.height = Math.floor(height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    function normalizeAngle(angle) {
+      let a = angle % (Math.PI * 2);
+      if (a > Math.PI) a -= Math.PI * 2;
+      if (a < -Math.PI) a += Math.PI * 2;
+      return a;
+    }
+
+    function projectBox(worldY, angleOffset) {
+      const totalAngle = towerAngle + angleOffset;
+      const sinA = Math.sin(totalAngle);
+      const cosA = Math.cos(totalAngle);
+      return {
+        x: width * 0.5 + sinA * TOWER_RADIUS_X,
+        y: height * VIEW_ANCHOR_Y - (worldY - cameraY) - cosA * 18,
+        depth: cosA,
+        sinA
+      };
+    }
+
+    function addFloatingText(text, x, y, color = '#f8fafc', size = 18) {
+      floatingTexts.push({
+        text,
+        x,
+        y,
+        vy: -54,
+        life: 0.85,
+        maxLife: 0.85,
+        color,
+        size
+      });
+    }
+
+    function spawnParticles(x, y, color, count = 10, speed = 150) {
+      for (let i = 0; i < count; i++) {
+        const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.5;
+        const spd = speed * (0.45 + Math.random() * 0.75);
+        particles.push({
+          x,
+          y,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 45,
+          radius: 2.8 + Math.random() * 3.2,
+          color,
+          life: 0.45 + Math.random() * 0.25,
+          maxLife: 0.7
+        });
+      }
+    }
+
+    function triggerShake(intensity = 6, duration = 0.16) {
+      shakeIntensity = Math.max(shakeIntensity, intensity);
+      shakeTimer = Math.max(shakeTimer, duration);
+    }
+
+    function createFloorBoxes(floorIndex) {
+      const y = floorIndex * FLOOR_GAP;
+      const count = floorIndex === 0 ? 1 : (Math.random() < 0.68 ? 2 : 3);
+      const baseAngle = floorIndex === 0 ? 0 : Math.random() * Math.PI * 2;
+      const shuffledColors = [...COLOR_KEYS].sort(() => Math.random() - 0.5);
+
+      // 고도가 올라갈수록 가끔 황금 변수 박스(약 15%) 또는 리셋 박스(약 17%) 등장
+      const spawnGolden = floorIndex >= 2 && Math.random() < 0.15;
+      const spawnReset = floorIndex >= 3 && count >= 2 && Math.random() < 0.17;
+      const specialSlot = Math.floor(Math.random() * count);
+
+      for (let i = 0; i < count; i++) {
+        const angleOffset = normalizeAngle(baseAngle + (Math.PI * 2 * i) / count + (floorIndex === 0 ? 0 : (Math.random() - 0.5) * 0.28));
+        let colorKey = floorIndex === 0 ? 'CYAN' : shuffledColors[i % shuffledColors.length];
+
+        if (floorIndex > 0 && i === specialSlot) {
+          if (spawnGolden) colorKey = 'GOLDEN';
+          else if (spawnReset) colorKey = 'RESET';
+        }
+
+        boxes.push({
+          floor: floorIndex,
+          y,
+          angleOffset,
+          colorKey,
+          width: 76,
+          height: 26,
+          squash: 0
+        });
+      }
+    }
+
+    // 황금 에너지 박스 착지 시 랜덤 능력치 부여
+    function triggerGoldenBoxEffect(projX, projY, boxWorldY, accuracyKey) {
+      const roll = Math.random();
+      SoundFX.playBombCraft();
+      triggerShake(7, 0.18);
+      spawnParticles(projX, projY, '#fbbf24', 20, 230);
+
+      if (roll < 0.34) {
+        // 1. 즉시 고출력 레이저 지원 사격 + 쿨다운 초기화
+        cooledDownColor = null;
+        fireRobotLaserToMonster(COLOR_TYPES.GOLDEN, projX, projY, accuracyKey);
+        addFloatingText('🌟 황금 보급: 즉시 레이저 발사 & 과열 해제!', projX, projY + 22, '#fde047', 16);
+      } else if (roll < 0.67) {
+        // 2. 코어 출력 즉시 +60% 급속 충전 (진행 중인 색상이 있으면 가산, 없으면 가장 유리한 색 자동 충전)
+        if (!activeChainColor) {
+          activeChainColor = COLOR_KEYS.find(k => k !== cooledDownColor) || 'CYAN';
+        }
+        activeGauge = Math.min(GAUGE_TARGET, activeGauge + 60);
+        addFloatingText(`🌟 출력 급속 충전! (${COLOR_TYPES[activeChainColor].shortName} ${activeGauge}%)`, projX, projY + 22, '#fde047', 16);
+        if (activeGauge >= GAUGE_TARGET) {
+          const cfg = COLOR_TYPES[activeChainColor];
+          fireRobotLaserToMonster(cfg, projX, projY, accuracyKey);
+          cooledDownColor = activeChainColor;
+          activeGauge = 0;
+          activeChainColor = null;
+        }
+      } else {
+        // 3. 고출력 추진 부스터 2회 + 보너스 점수 +40 PT
+        superJumpCharges += 2;
+        score += 40;
+        addFloatingText('🌟 고출력 부스터(2회) +40 PT!', projX, projY + 22, '#fde047', 16);
+      }
+    }
+
+    // 리셋 박스 착지 시 누적 게이지를 차감하는 대신 방전된 색상을 즉시 활성화
+    function triggerResetBoxEffect(projX, projY) {
+      SoundFX.playChainStep(0.6, true, false);
+      triggerShake(6, 0.16);
+      spawnParticles(projX, projY, '#ef4444', 18, 210);
+
+      const hadCooldown = Boolean(cooledDownColor);
+      const restoredName = hadCooldown ? COLOR_TYPES[cooledDownColor].shortName : '';
+
+      activeGauge = 0;
+      activeChainColor = null;
+      cooledDownColor = null;
+      score += 25;
+
+      if (hadCooldown) {
+        addFloatingText(`🔄 리셋! 게이지 초기화 · ${restoredName} 즉시 복구 (+25 PT)`, projX, projY + 22, '#fca5a5', 15);
+      } else {
+        addFloatingText('🔄 리셋! 코어 상태 정화 (+25 PT)', projX, projY + 22, '#fca5a5', 15);
+      }
+    }
+
+    // 로봇(드론) 본체 하단에서 아래쪽 분쇄기까지 굵고 선명한 기둥 형태의 고출력 레이저 발사
+    function fireRobotLaserToMonster(colorCfg, startX, startY, accuracyKey) {
+      const accScale = ACCURACY_MULTIPLIERS[accuracyKey]?.powerScale || 1.0;
+      SoundFX.playBombCraft();
+      SoundFX.playMonsterHit();
+      triggerShake(13, 0.34);
+
+      const playerScreenX = width * 0.5;
+      const playerScreenY = height * VIEW_ANCHOR_Y - (player.y - cameraY);
+      spawnParticles(playerScreenX, playerScreenY + 8, colorCfg.bodyFill, 20, 220);
+      addFloatingText(`⚡ ${colorCfg.name} 발사!`, startX, startY - 16, colorCfg.bodyFill, 20);
+
+      // 기둥형 레이저 빔 등록 (화면에 0.62초간 선명하게 유지되며 점차 수축)
+      laserBeams.push({
+        colorCfg,
+        accScale,
+        life: 0.62,
+        maxLife: 0.62
+      });
+
+      // 직진 레이저이므로 발사 즉시 하단 분쇄기에 직격 타격 적용
+      const knockbackDist = colorCfg.knockback * accScale;
+      const stunSec = colorCfg.stunDuration * accScale;
+      const gainedScore = Math.round(colorCfg.bonusScore * accScale);
+
+      monster.y -= knockbackDist;
+      monster.stunTimer = Math.max(monster.stunTimer, stunSec);
+      monster.hitFlash = 1;
+      score += gainedScore;
+
+      const mScreenY = height * VIEW_ANCHOR_Y - (monster.y - cameraY);
+      const impactY = Math.min(height - 24, Math.max(playerScreenY + 60, mScreenY + 8));
+      spawnParticles(playerScreenX, impactY, colorCfg.bodyFill, 32, 290);
+      spawnParticles(playerScreenX, impactY, '#ffffff', 14, 210);
+      addFloatingText(`💥 레이저 직격! +${gainedScore} PT`, playerScreenX, impactY - 32, colorCfg.bodyFill, 21);
+    }
+
+    function updateHud() {
+      scoreDisplay.textContent = score;
+      bestDisplay.textContent = bestScore;
+      timeDisplay.textContent = `⏱️ ${survivalTime.toFixed(1)}s`;
+
+      const pct = Math.min(100, Math.round((activeGauge / GAUGE_TARGET) * 100));
+      gaugeFill.style.width = `${pct}%`;
+      gaugePercent.textContent = `${pct}%`;
+
+      if (activeChainColor && COLOR_TYPES[activeChainColor]) {
+        const cfg = COLOR_TYPES[activeChainColor];
+        chainLabel.textContent = cfg.shortName;
+        chainLabel.style.color = cfg.bodyFill;
+        gaugeFill.style.backgroundColor = cfg.bodyFill;
+      } else {
+        chainLabel.textContent = '⚡ 셀 선택';
+        chainLabel.style.color = '#67e8f9';
+        gaugeFill.style.backgroundColor = '#06b6d4';
+      }
+
+      if (cooledDownColor && COLOR_TYPES[cooledDownColor]) {
+        overheatBadge.classList.remove('hidden');
+        overheatBadge.textContent = `🪫 ${COLOR_TYPES[cooledDownColor].shortName} 방전`;
+      } else {
+        overheatBadge.classList.add('hidden');
+      }
+
+      const distToMonster = player.y - monster.y;
+      if (gameState === 'PLAYING' && distToMonster < 255) {
+        dangerBadge.classList.remove('opacity-0', 'scale-95');
+        dangerBadge.classList.add('opacity-100', 'scale-100');
+      } else {
+        dangerBadge.classList.add('opacity-0', 'scale-95');
+        dangerBadge.classList.remove('opacity-100', 'scale-100');
+      }
+    }
+
+    function resetGame() {
+      score = 0;
+      survivalTime = 0;
+      towerAngle = 0;
+      cameraY = 0;
+      highestGeneratedFloor = 0;
+      shakeTimer = 0;
+      shakeIntensity = 0;
+
+      activeChainColor = null;
+      activeGauge = 0;
+      cooledDownColor = null;
+      superJumpCharges = 0;
+      empShockTimer = 0;
+
+      boxes = [];
+      laserBeams = [];
+      particles = [];
+      floatingTexts = [];
+      dataParticles = [];
+
+      for (let i = 0; i < 18; i++) {
+        dataParticles.push({
+          x: Math.random() * width,
+          y: Math.random() * height,
+          len: 14 + Math.random() * 26,
+          speed: 25 + Math.random() * 45,
+          alpha: 0.1 + Math.random() * 0.25
+        });
+      }
+
+      for (let f = 0; f <= 16; f++) {
+        createFloorBoxes(f);
+        highestGeneratedFloor = f;
+      }
+
+      player.y = 26;
+      player.vy = BASE_JUMP_VELOCITY;
+      player.scaleX = 1;
+      player.scaleY = 1;
+      player.trail = [];
+
+      monster.y = -270;
+      monster.stunTimer = 0;
+      monster.hitFlash = 0;
+      monster.sawPhase = 0;
+
+      updateHud();
+    }
+
+    function startGame() {
+      SoundFX.init();
+      resetGame();
+      gameState = 'PLAYING';
+      overlayModal.classList.add('opacity-0', 'pointer-events-none');
+      setTimeout(() => {
+        guideHint.classList.add('opacity-0');
+      }, 4500);
+    }
+
+    function endGame() {
+      if (gameState === 'GAMEOVER') return;
+      gameState = 'GAMEOVER';
+      SoundFX.playGameOver();
+      triggerShake(12, 0.35);
+
+      if (score > bestScore) {
+        bestScore = score;
+        localStorage.setItem('towerBounceBest_v4', String(bestScore));
+      }
+
+      modalTitle.textContent = '폐기물 분쇄기에 포획됨!';
+      modalDesc.innerHTML = '방금 방출하여 <strong class="text-slate-300">방전(회색)</strong> 상태가 된 셀 대신 활성화된 다른 에너지 셀을 밟으면 출력을 2배 빠르게 충전할 수 있습니다!';
+      resultBox.classList.remove('hidden');
+      finalScore.textContent = `${score} PT`;
+      finalTime.textContent = `${survivalTime.toFixed(1)}s`;
+      finalBest.textContent = `${bestScore} PT`;
+      startBtn.textContent = '코어 재기동';
+
+      overlayModal.classList.remove('opacity-0', 'pointer-events-none');
+      updateHud();
+    }
+
+    startBtn.addEventListener('click', startGame);
+
+    // 마우스 / 터치 회전 입력
+    canvas.addEventListener('pointerdown', (e) => {
+      isDragging = true;
+      lastPointerX = e.clientX;
+      SoundFX.init();
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (!isDragging || gameState !== 'PLAYING') return;
+      const dx = e.clientX - lastPointerX;
+      lastPointerX = e.clientX;
+      towerAngle = normalizeAngle(towerAngle + dx * 0.0095);
+    });
+
+    window.addEventListener('pointerup', () => {
+      isDragging = false;
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA') keysDown.left = true;
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') keysDown.right = true;
+      if ((e.code === 'Space' || e.code === 'Enter') && gameState !== 'PLAYING') {
+        startGame();
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA') keysDown.left = false;
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') keysDown.right = false;
+    });
+
+    function update(dt) {
+      for (const dp of dataParticles) {
+        dp.y -= dp.speed * dt;
+        if (dp.y + dp.len < 0) {
+          dp.y = height + dp.len;
+          dp.x = Math.random() * width;
+        }
+      }
+
+      if (shakeTimer > 0) {
+        shakeTimer = Math.max(0, shakeTimer - dt);
+      }
+      if (empShockTimer > 0) {
+        empShockTimer = Math.max(0, empShockTimer - dt);
+      }
+
+      // 스파크 파티클 & 플로팅 텍스트 업데이트
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.vy += 420 * dt;
+        p.life -= dt;
+        if (p.life <= 0) particles.splice(i, 1);
+      }
+
+      for (let i = floatingTexts.length - 1; i >= 0; i--) {
+        const ft = floatingTexts[i];
+        ft.y += ft.vy * dt;
+        ft.life -= dt;
+        if (ft.life <= 0) floatingTexts.splice(i, 1);
+      }
+
+      if (gameState !== 'PLAYING') return;
+
+      survivalTime += dt;
+
+      // 키보드 회전 보조
+      const keyRotSpeed = 3.2;
+      if (keysDown.left) towerAngle = normalizeAngle(towerAngle + keyRotSpeed * dt);
+      if (keysDown.right) towerAngle = normalizeAngle(towerAngle - keyRotSpeed * dt);
+
+      // 드론 코어 물리 이동
+      const prevY = player.y;
+      player.vy -= GRAVITY * dt;
+      player.y += player.vy * dt;
+      player.scaleX += (1 - player.scaleX) * Math.min(1, dt * 14);
+      player.scaleY += (1 - player.scaleY) * Math.min(1, dt * 14);
+
+      player.trail.push({ y: player.y, alpha: 0.5 });
+      if (player.trail.length > 7) player.trail.shift();
+      for (const t of player.trail) t.alpha *= 0.85;
+
+      // 에너지 셀 발판 착지 판정
+      for (let i = boxes.length - 1; i >= 0; i--) {
+        const box = boxes[i];
+        if (box.squash > 0) {
+          box.squash = Math.max(0, box.squash - dt * 5);
+        }
+
+        if (player.vy < 0 && prevY >= box.y - 6 && player.y <= box.y + 10) {
+          const proj = projectBox(box.y, box.angleOffset);
+          if (proj.depth > 0.25) {
+            const distX = Math.abs(proj.x - width * 0.5);
+            if (distX <= 46) {
+              const accuracyKey = distX <= 16 ? 'PERFECT' : (distX <= 31 ? 'GOOD' : 'EDGE');
+              const accCfg = ACCURACY_MULTIPLIERS[accuracyKey];
+              const isPerfect = accuracyKey === 'PERFECT';
+              const colorCfg = COLOR_TYPES[box.colorKey];
+
+              if (box.floor > score) {
+                score = box.floor;
+              }
+
+              // 공통 점프 반발력 계산 (황금 부스터 버프 반영)
+              let jumpBoost = isPerfect ? PERFECT_JUMP_MULTIPLIER : 1.0;
+              if (superJumpCharges > 0) {
+                jumpBoost *= 1.18;
+                superJumpCharges -= 1;
+              }
+
+              player.y = box.y;
+              player.vy = BASE_JUMP_VELOCITY * jumpBoost;
+              player.scaleX = isPerfect ? 1.3 : 1.24;
+              player.scaleY = isPerfect ? 0.72 : 0.78;
+              box.squash = 1;
+
+              // 드론 머리 위쪽에 착지 정밀도 판정 메시지 표시 (PERFECT! / GOOD / BAD)
+              const playerScreenX = width * 0.5;
+              const playerScreenY = height * VIEW_ANCHOR_Y - (player.y - cameraY) - player.radius;
+              addFloatingText(accCfg.label, playerScreenX, playerScreenY - 54, accCfg.color, accCfg.size);
+
+              // 1) 리셋 박스 처리 (누적 에너지 차감 대신 방전된 색상 즉시 재활성화)
+              if (box.colorKey === 'RESET') {
+                triggerResetBoxEffect(proj.x, proj.y);
+                boxes.splice(i, 1);
+                break;
+              }
+
+              // 2) 황금 에너지 박스 처리 (랜덤 버프 부여, 기존 색상 체인은 유지!)
+              if (box.colorKey === 'GOLDEN') {
+                triggerGoldenBoxEffect(proj.x, proj.y, box.y, accuracyKey);
+                boxes.splice(i, 1);
+                break;
+              }
+
+              // 3) 기본 3색 셀 게이지 누적 처리
+              const isOverheated = cooledDownColor === box.colorKey;
+
+              // 방전(비활성화)된 회색 박스는 점프만 가능하며, 게이지 충전이나 기존 체인 초기화를 일으키지 않음
+              if (isOverheated) {
+                SoundFX.playChainStep(activeGauge / GAUGE_TARGET, false, true);
+                spawnParticles(proj.x, proj.y, '#64748b', 9, 135);
+                addFloatingText(`🪫 ${colorCfg.shortName} 방전 (게이지 유지)`, proj.x, proj.y + 18, '#94a3b8', 15);
+                boxes.splice(i, 1);
+                break;
+              }
+
+              const isSameColor = activeChainColor === box.colorKey;
+              const actualGain = accCfg.gaugeGain;
+
+              if (isSameColor) {
+                activeGauge = Math.min(GAUGE_TARGET, activeGauge + actualGain);
+              } else {
+                activeChainColor = box.colorKey;
+                activeGauge = Math.min(GAUGE_TARGET, actualGain);
+              }
+
+              const completedGauge = activeGauge >= GAUGE_TARGET;
+
+              if (completedGauge) {
+                fireRobotLaserToMonster(colorCfg, proj.x, proj.y, accuracyKey);
+                cooledDownColor = box.colorKey;
+                activeGauge = 0;
+                activeChainColor = null;
+              } else if (isSameColor) {
+                SoundFX.playChainStep(activeGauge / GAUGE_TARGET, false, false);
+                spawnParticles(proj.x, proj.y, colorCfg.bodyFill, isPerfect ? 14 : 10, 175);
+                addFloatingText(`${colorCfg.shortName} +${actualGain}% (${activeGauge}%)`, proj.x, proj.y + 18, colorCfg.bodyFill, 15);
+              } else {
+                SoundFX.playChainStep(activeGauge / GAUGE_TARGET, true, false);
+                spawnParticles(proj.x, proj.y, colorCfg.bodyFill, 9, 150);
+                addFloatingText(`🔄 ${colorCfg.shortName} +${actualGain}%`, proj.x, proj.y + 18, colorCfg.bodyFill, 15);
+              }
+
+              // 모든 발판은 1회용으로 착지 즉시 분해 소멸
+              spawnParticles(proj.x, proj.y, '#64748b', 8, 135);
+              boxes.splice(i, 1);
+              break;
+            }
+          }
+        }
+      }
+
+      // 카메라 양방향 추적
+      const desiredCamY = Math.max(0, player.y - 90);
+      cameraY += (desiredCamY - cameraY) * Math.min(1, dt * 8.5);
+
+      // 상단 신규 층 생성
+      const topNeededFloor = Math.floor((cameraY + height * 0.95) / FLOOR_GAP) + 4;
+      while (highestGeneratedFloor < topNeededFloor) {
+        highestGeneratedFloor += 1;
+        createFloorBoxes(highestGeneratedFloor);
+      }
+
+      // 발사된 기둥형 레이저 빔 수명 업데이트
+      for (let i = laserBeams.length - 1; i >= 0; i--) {
+        laserBeams[i].life -= dt;
+        if (laserBeams[i].life <= 0) {
+          laserBeams.splice(i, 1);
+        }
+      }
+
+      // 하단 분쇄기 AI & 추격 이동
+      monster.sawPhase += dt * 11;
+      if (monster.hitFlash > 0) {
+        monster.hitFlash = Math.max(0, monster.hitFlash - dt * 3.5);
+      }
+
+      if (monster.stunTimer > 0) {
+        monster.stunTimer = Math.max(0, monster.stunTimer - dt);
+      } else {
+        const timeRamp = 1 + Math.min(0.65, survivalTime * 0.0085);
+        const speed = MONSTER_BASE_SPEED * timeRamp;
+        monster.y += speed * dt;
+      }
+
+      if (player.y - monster.y > MONSTER_MAX_DIST) {
+        monster.y = player.y - MONSTER_MAX_DIST;
+      }
+
+      if (monster.y + 24 >= player.y - player.radius) {
+        endGame();
+        return;
+      }
+
+      for (let i = boxes.length - 1; i >= 0; i--) {
+        if (boxes[i].y < monster.y - 60) {
+          boxes.splice(i, 1);
+        }
+      }
+
+      updateHud();
+    }
+
+    function drawBackground() {
+      // 딥 사이버 원자로 격납고 배경
+      const grad = ctx.createLinearGradient(0, 0, 0, height);
+      grad.addColorStop(0, '#070b14');
+      grad.addColorStop(0.5, '#0f172a');
+      grad.addColorStop(1, '#172033');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, width, height);
+
+      // 수평 스캔 그리드 라인
+      const gridStep = 64;
+      const offsetY = (cameraY * 0.35) % gridStep;
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.07)';
+      ctx.lineWidth = 1;
+      for (let y = offsetY; y < height; y += gridStep) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(width, y);
+        ctx.stroke();
+      }
+
+      // 상승하는 데이터 스트림 입자
+      for (const dp of dataParticles) {
+        ctx.strokeStyle = `rgba(34, 211, 238, ${dp.alpha})`;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(dp.x, dp.y);
+        ctx.lineTo(dp.x, dp.y + dp.len);
+        ctx.stroke();
+      }
+    }
+
+    function drawCentralPillar() {
+      const cx = width * 0.5;
+      // 메탈릭 원자로 메인 샤프트
+      const pGrad = ctx.createLinearGradient(cx - PILLAR_RADIUS, 0, cx + PILLAR_RADIUS, 0);
+      pGrad.addColorStop(0, '#1e293b');
+      pGrad.addColorStop(0.3, '#475569');
+      pGrad.addColorStop(0.7, '#334155');
+      pGrad.addColorStop(1, '#0f172a');
+
+      ctx.fillStyle = pGrad;
+      ctx.fillRect(cx - PILLAR_RADIUS, 0, PILLAR_RADIUS * 2, height);
+
+      // 중앙 플라즈마 에너지 도관
+      ctx.fillStyle = 'rgba(6, 182, 212, 0.16)';
+      ctx.fillRect(cx - 8, 0, 16, height);
+
+      // 회전 각도에 연동되는 수직 회로 라인 & 가로 마디 링
+      const ringGap = 76;
+      const ringOffset = (cameraY * 0.85) % ringGap;
+      ctx.strokeStyle = 'rgba(34, 211, 238, 0.25)';
+      ctx.lineWidth = 2;
+      for (let y = ringOffset; y < height; y += ringGap) {
+        ctx.beginPath();
+        ctx.moveTo(cx - PILLAR_RADIUS, y);
+        ctx.lineTo(cx + PILLAR_RADIUS, y);
+        ctx.stroke();
+
+        // 타워 회전 각도 체감용 세로 마커
+        const markerX = cx + Math.sin(towerAngle + y * 0.015) * (PILLAR_RADIUS * 0.65);
+        ctx.fillStyle = 'rgba(34, 211, 238, 0.45)';
+        ctx.fillRect(markerX - 2, y - 8, 4, 16);
+      }
+    }
+
+    // 메카닉 에너지 셀 발판 렌더링 (기본 3색 / 황금 변수 박스 / 리셋 박스)
+    function drawIsoBox(x, y, w, h, colorKey, isBack, squash = 0, isAligned = false) {
+      const cfg = COLOR_TYPES[colorKey];
+      const isOverheated = cooledDownColor === colorKey && COLOR_KEYS.includes(colorKey);
+      const isGolden = colorKey === 'GOLDEN';
+      const isReset = colorKey === 'RESET';
+      const rx = (w * 0.5) * (1 + squash * 0.14);
+      const ry = 12 * (1 - squash * 0.18);
+      const cellHeight = h * (1 - squash * 0.25);
+
+      ctx.save();
+      ctx.translate(x, y + squash * 5);
+      if (isBack) ctx.globalAlpha = 0.58;
+
+      // 메탈 프레임 몸통
+      const sideGrad = ctx.createLinearGradient(-rx, 0, rx, 0);
+      if (isOverheated) {
+        sideGrad.addColorStop(0, '#1e293b');
+        sideGrad.addColorStop(0.5, '#334155');
+        sideGrad.addColorStop(1, '#0f172a');
+      } else if (isGolden) {
+        sideGrad.addColorStop(0, '#78350f');
+        sideGrad.addColorStop(0.5, '#d97706');
+        sideGrad.addColorStop(1, '#78350f');
+      } else if (isReset) {
+        sideGrad.addColorStop(0, '#450a0a');
+        sideGrad.addColorStop(0.5, '#991b1b');
+        sideGrad.addColorStop(1, '#450a0a');
+      } else {
+        sideGrad.addColorStop(0, '#1e293b');
+        sideGrad.addColorStop(0.5, '#475569');
+        sideGrad.addColorStop(1, '#1e293b');
+      }
+
+      ctx.fillStyle = sideGrad;
+      ctx.strokeStyle = isOverheated ? '#475569' : (isAligned && !isBack ? '#ffffff' : cfg.bodyFill);
+      ctx.lineWidth = isAligned && !isBack ? 2.6 : 1.8;
+
+      ctx.beginPath();
+      ctx.moveTo(-rx, 0);
+      ctx.lineTo(-rx, cellHeight);
+      ctx.ellipse(0, cellHeight, rx, ry, 0, Math.PI, 0, true);
+      ctx.lineTo(rx, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // 측면 네온 출력 슬롯 바
+      ctx.fillStyle = isOverheated ? '#475569' : cfg.bodyFill;
+      ctx.fillRect(-rx * 0.55, cellHeight * 0.35, rx * 1.1, 4.5);
+
+      // 발판 상단(에너지 패드)
+      ctx.fillStyle = isOverheated ? '#1e293b' : (isGolden ? '#451a03' : (isReset ? '#2a0808' : '#0f172a'));
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // 상단 발광 코어 링 & 특수 심볼(황금 다이아 / 리셋 순환 마크)
+      ctx.strokeStyle = isOverheated ? '#475569' : cfg.bodyFill;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx * 0.65, ry * 0.65, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      if (isReset) {
+        // 리셋 박스 순환 아크 & 화살표 심볼
+        ctx.strokeStyle = '#fca5a5';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 10, 4.5, 0, 0.3, Math.PI * 1.75);
+        ctx.stroke();
+        ctx.fillStyle = '#fca5a5';
+        ctx.beginPath();
+        ctx.moveTo(9, -3);
+        ctx.lineTo(13, 1);
+        ctx.lineTo(6, 1);
+        ctx.closePath();
+        ctx.fill();
+      } else if (isGolden) {
+        // 황금 박스 다이아몬드 코어 마크
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.moveTo(0, -6);
+        ctx.lineTo(9, 0);
+        ctx.lineTo(0, 6);
+        ctx.lineTo(-9, 0);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        ctx.fillStyle = isOverheated ? '#64748b' : cfg.bodyFill;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rx * 0.24, ry * 0.28, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
+    }
+
+    function drawPlayer() {
+      const px = width * 0.5;
+      const py = height * VIEW_ANCHOR_Y - (player.y - cameraY) - player.radius;
+
+      const activeCfg = activeChainColor ? COLOR_TYPES[activeChainColor] : null;
+      const chargeRatio = activeCfg ? Math.min(1, activeGauge / GAUGE_TARGET) : 0;
+
+      // 플라즈마 부스터 잔상 트레일 (활성 색상 연동)
+      for (const t of player.trail) {
+        const ty = height * VIEW_ANCHOR_Y - (t.y - cameraY) - player.radius;
+        ctx.fillStyle = activeCfg ? activeCfg.glow : `rgba(34, 211, 238, ${t.alpha * 0.45})`;
+        ctx.globalAlpha = t.alpha * 0.7;
+        ctx.beginPath();
+        ctx.arc(px, ty, player.radius * (0.68 + chargeRatio * 0.14), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+
+      // 사이버 정찰 드론 코어 렌더링
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.scale(player.scaleX, player.scaleY);
+
+      // 메탈릭 드론 장갑 외피 (기본은 빈 코어 탱크 색상, 게이지 비율만큼 아래에서 위로 색상이 차오름)
+      const baseHullGrad = ctx.createRadialGradient(-5, -6, 3, 0, 0, player.radius);
+      baseHullGrad.addColorStop(0, '#f8fafc');
+      baseHullGrad.addColorStop(0.65, '#cbd5e1');
+      baseHullGrad.addColorStop(1, '#475569');
+
+      ctx.fillStyle = baseHullGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, player.radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 빈 병에 물이 차오르듯 아래에서 위쪽으로 현재 셀 색상을 채움
+      if (activeCfg && chargeRatio > 0) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(0, 0, player.radius, 0, Math.PI * 2);
+        ctx.clip();
+
+        const fillHeight = player.radius * 2 * chargeRatio;
+        const liquidTopY = player.radius - fillHeight;
+        const waveAmp = chargeRatio < 0.98 ? 2.2 : 0;
+        const wavePhase = performance.now() * 0.008;
+
+        const liquidGrad = ctx.createLinearGradient(0, liquidTopY, 0, player.radius);
+        liquidGrad.addColorStop(0, '#ffffff');
+        liquidGrad.addColorStop(0.18, activeCfg.bodyFill);
+        liquidGrad.addColorStop(1, activeCfg.bodyDark);
+
+        ctx.fillStyle = liquidGrad;
+        ctx.beginPath();
+        ctx.moveTo(-player.radius, player.radius);
+        ctx.lineTo(-player.radius, liquidTopY);
+        for (let lx = -player.radius; lx <= player.radius; lx += 4) {
+          const wy = liquidTopY + Math.sin(lx * 0.25 + wavePhase) * waveAmp;
+          ctx.lineTo(lx, wy);
+        }
+        ctx.lineTo(player.radius, player.radius);
+        ctx.closePath();
+        ctx.fill();
+
+        // 수면 하이라이트 라인
+        if (chargeRatio < 0.98) {
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          for (let lx = -player.radius; lx <= player.radius; lx += 4) {
+            const wy = liquidTopY + Math.sin(lx * 0.25 + wavePhase) * waveAmp;
+            if (lx === -player.radius) ctx.moveTo(lx, wy);
+            else ctx.lineTo(lx, wy);
+          }
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // 외곽 장갑 테두리
+      ctx.strokeStyle = activeCfg && chargeRatio > 0 ? '#ffffff' : '#0f172a';
+      ctx.lineWidth = activeCfg && chargeRatio > 0 ? 2.4 : 2.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, player.radius, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // 중앙 바이저 슬롯 & 발광 센서 코어
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.roundRect(-12, -5, 24, 10, 5);
+      ctx.fill();
+
+      ctx.fillStyle = activeCfg ? activeCfg.bodyFill : '#22d3ee';
+      ctx.beginPath();
+      ctx.arc(0, 0, 4.2 + chargeRatio * 1.3, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    function drawAbyssMonster() {
+      const mY = height * VIEW_ANCHOR_Y - (monster.y - cameraY);
+      if (mY < -80) return;
+
+      const topY = Math.max(-40, mY);
+      const isStunned = monster.stunTimer > 0;
+      const cx = width * 0.5;
+
+      ctx.save();
+      // 하단 거대 폐기물 분쇄기(크러셔 메카) 장갑 본체
+      const bodyGrad = ctx.createLinearGradient(0, topY, 0, height + 60);
+      if (monster.hitFlash > 0) {
+        bodyGrad.addColorStop(0, '#67e8f9');
+        bodyGrad.addColorStop(1, '#1e1b4b');
+      } else {
+        bodyGrad.addColorStop(0, '#334155');
+        bodyGrad.addColorStop(0.3, '#1e293b');
+        bodyGrad.addColorStop(1, '#090d16');
+      }
+
+      ctx.fillStyle = bodyGrad;
+      ctx.beginPath();
+      ctx.moveTo(0, topY + 24);
+      ctx.lineTo(cx - 120, topY + 4);
+      ctx.lineTo(cx + 120, topY + 4);
+      ctx.lineTo(width, topY + 24);
+      ctx.lineTo(width, height + 80);
+      ctx.lineTo(0, height + 80);
+      ctx.closePath();
+      ctx.fill();
+
+      // 상단 회전 분쇄기 톱날 배열
+      const sawCount = Math.max(9, Math.floor(width / 46));
+      for (let i = 0; i <= sawCount; i++) {
+        const sx = (width / sawCount) * i;
+        const sy = topY + 12 + Math.sin(monster.sawPhase + i) * 3;
+        ctx.save();
+        ctx.translate(sx, sy);
+        if (!isStunned) ctx.rotate(monster.sawPhase * 0.6 + i);
+        ctx.fillStyle = '#94a3b8';
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        const teeth = 6;
+        for (let t = 0; t < teeth * 2; t++) {
+          const r = t % 2 === 0 ? 15 : 8;
+          const a = (Math.PI * t) / teeth;
+          if (t === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+          else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 위험 경고 해저드 스트라이프 바
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(0, topY + 24, width, 12);
+      ctx.fillStyle = '#0f172a';
+      for (let x = -20; x < width + 20; x += 28) {
+        ctx.beginPath();
+        ctx.moveTo(x, topY + 24);
+        ctx.lineTo(x + 14, topY + 24);
+        ctx.lineTo(x + 6, topY + 36);
+        ctx.lineTo(x - 8, topY + 36);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // 중앙 적외선 감시 센서 & EMP 과부하 표시
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.roundRect(cx - 56, topY + 42, 112, 22, 11);
+      ctx.fill();
+
+      ctx.fillStyle = isStunned ? '#38bdf8' : '#ef4444';
+      const scanOffset = isStunned ? 0 : Math.sin(monster.sawPhase * 0.4) * 34;
+      ctx.beginPath();
+      ctx.arc(cx + scanOffset, topY + 53, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (isStunned) {
+        ctx.font = '700 13px "Chakra Petch", "Noto Sans KR", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#67e8f9';
+        ctx.fillText(`⚡ EMP 시스템 마비 (${monster.stunTimer.toFixed(1)}s)`, cx, topY + 84);
+      }
+
+      ctx.restore();
+    }
+
+    function render() {
+      ctx.save();
+      if (shakeTimer > 0) {
+        const sx = (Math.random() - 0.5) * shakeIntensity * 2;
+        const sy = (Math.random() - 0.5) * shakeIntensity * 2;
+        ctx.translate(sx, sy);
+      }
+
+      drawBackground();
+
+      const backBoxes = [];
+      const frontBoxes = [];
+      for (const box of boxes) {
+        const proj = projectBox(box.y, box.angleOffset);
+        if (proj.y < -80 || proj.y > height + 80) continue;
+        const item = { box, proj };
+        if (proj.depth < 0) backBoxes.push(item);
+        else frontBoxes.push(item);
+      }
+
+      backBoxes.sort((a, b) => a.proj.depth - b.proj.depth);
+      frontBoxes.sort((a, b) => a.proj.depth - b.proj.depth);
+
+      for (const { box, proj } of backBoxes) {
+        drawIsoBox(proj.x, proj.y, box.width, box.height, box.colorKey, true, box.squash, false);
+      }
+
+      drawCentralPillar();
+
+      for (const { box, proj } of frontBoxes) {
+        const isAligned = Math.abs(proj.x - width * 0.5) <= 16;
+        drawIsoBox(proj.x, proj.y, box.width, box.height, box.colorKey, false, box.squash, isAligned);
+      }
+
+      // 로봇 하단에서 분쇄기까지 뻗어 내리는 굵은 기둥형 고출력 레이저 빔 렌더링
+      for (const beam of laserBeams) {
+        const ratio = Math.max(0, beam.life / beam.maxLife);
+        const envelope = ratio > 0.72 ? 1 : ratio / 0.72;
+        const beamX = width * 0.5;
+        const startY = height * VIEW_ANCHOR_Y - (player.y - cameraY) + 4;
+        const mScreenY = height * VIEW_ANCHOR_Y - (monster.y - cameraY);
+        const endY = Math.min(height + 10, Math.max(startY + 80, mScreenY + 18));
+        const beamLen = Math.max(20, endY - startY);
+        const baseWidth = (38 + (beam.accScale - 1) * 24) * (0.45 + 0.55 * envelope);
+
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, envelope * 1.15);
+
+        // 1) 외곽 광역 에너지 필드 기둥
+        const outerW = baseWidth * 2.1;
+        const outerGrad = ctx.createLinearGradient(beamX - outerW * 0.5, 0, beamX + outerW * 0.5, 0);
+        outerGrad.addColorStop(0, 'rgba(0,0,0,0)');
+        outerGrad.addColorStop(0.25, beam.colorCfg.glow);
+        outerGrad.addColorStop(0.5, beam.colorCfg.bodyFill);
+        outerGrad.addColorStop(0.75, beam.colorCfg.glow);
+        outerGrad.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = outerGrad;
+        ctx.fillRect(beamX - outerW * 0.5, startY, outerW, beamLen);
+
+        // 2) 메인 원기둥 플라즈마 컬럼
+        const mainW = baseWidth;
+        const mainGrad = ctx.createLinearGradient(beamX - mainW * 0.5, 0, beamX + mainW * 0.5, 0);
+        mainGrad.addColorStop(0, beam.colorCfg.bodyDark);
+        mainGrad.addColorStop(0.22, beam.colorCfg.bodyFill);
+        mainGrad.addColorStop(0.5, '#ffffff');
+        mainGrad.addColorStop(0.78, beam.colorCfg.bodyFill);
+        mainGrad.addColorStop(1, beam.colorCfg.bodyDark);
+        ctx.fillStyle = mainGrad;
+        ctx.fillRect(beamX - mainW * 0.5, startY, mainW, beamLen);
+
+        // 3) 중심 백열 코어 빔
+        const coreW = mainW * 0.36;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(beamX - coreW * 0.5, startY, coreW, beamLen);
+
+        // 4) 로봇 하단 발사구 포구 플레어 & 에너지 흡수 링
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.ellipse(beamX, startY + 2, mainW * 0.85, 11 * envelope, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = beam.colorCfg.bodyFill;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.ellipse(beamX, startY + 2, mainW * 1.25, 16 * envelope, 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // 5) 기둥을 타고 내려가는 수직 에너지 파동 링
+        for (let r = 0; r < 3; r++) {
+          const prog = ((1 - ratio) * 2.4 + r * 0.33) % 1;
+          const ringY = startY + beamLen * prog;
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.ellipse(beamX, ringY, mainW * 0.72, 7, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        // 6) 분쇄기 타격 지점 거대 폭발 돔 & 충격파
+        ctx.fillStyle = beam.colorCfg.bodyFill;
+        ctx.beginPath();
+        ctx.ellipse(beamX, endY, mainW * 1.6, 22 * envelope, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.ellipse(beamX, endY, mainW * 0.95, 12 * envelope, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+      }
+
+      drawPlayer();
+      drawAbyssMonster();
+
+      // 파티클 렌더링
+      for (const p of particles) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // 플로팅 판정 텍스트 렌더링
+      for (const ft of floatingTexts) {
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, (ft.life / ft.maxLife) * 1.4);
+        ctx.font = `700 ${ft.size}px "Chakra Petch", "Noto Sans KR", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = 'rgba(9, 13, 22, 0.92)';
+        ctx.strokeText(ft.text, ft.x, ft.y);
+        ctx.fillStyle = ft.color;
+        ctx.fillText(ft.text, ft.x, ft.y);
+        ctx.restore();
+      }
+
+      ctx.restore();
+    }
+
+    function gameLoop(timestamp) {
+      if (!lastTimestamp) lastTimestamp = timestamp;
+      const dt = Math.min(0.05, (timestamp - lastTimestamp) / 1000);
+      lastTimestamp = timestamp;
+
+      update(dt);
+      render();
+      requestAnimationFrame(gameLoop);
+    }
+
+    resetGame();
+    requestAnimationFrame(gameLoop);
+  </script>
+</body>
+</html>
